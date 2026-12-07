@@ -22,7 +22,7 @@ on:
         required: true
         type: string
       decrypted_youtube_url:
-        description: "Direct URL of the decrypted YouTube IPA"
+        description: "Direct URL of the decrypted YouTube IPA, or draft:<tag> for a draft release on this repo"
         default: ""
         required: true
         type: string
@@ -157,7 +157,15 @@ jobs:
       - name: Prepare YouTube iPA
         id: prepare_youtube
         run: |
-          wget "$YOUTUBE_URL" --quiet -O main/YouTube.ipa
+          if [[ "$YOUTUBE_URL" == draft:* ]]; then
+            # Private draft release on this repo: "draft:<tag>" downloads its .ipa asset with the job token
+            TAG="${YOUTUBE_URL#draft:}"
+            ASSET_ID=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .assets[] | select(.name | endswith(\".ipa\")) | .id" | head -n1)
+            if [ -z "$ASSET_ID" ]; then echo "::error::No .ipa asset found in draft release $TAG"; exit 1; fi
+            gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" > main/YouTube.ipa
+          else
+            wget "$YOUTUBE_URL" --quiet -O main/YouTube.ipa
+          fi
           cd main
           mv YouTube.ipa YouTube.zip
           unzip -q YouTube.zip
@@ -167,6 +175,7 @@ jobs:
 
         env:
           YOUTUBE_URL: ${{ env.URL_YT }}
+          GH_TOKEN: ${{ github.token }}
 
       - name: Restore FFmpegKit cache
         id: ffmpeg_cache
